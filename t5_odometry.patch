@@ -1,0 +1,106 @@
+--- original/odometry_node.py	2026-12-01 13:48:57.290907578 +0000
++++ app/odometry_node.py	2026-12-01 13:48:57.978617555 +0000
+@@ -69,7 +69,7 @@
+         sensor_qos = QoSProfile(
+             history=HistoryPolicy.KEEP_LAST,
+             depth=10,
+-            reliability=ReliabilityPolicy.RELIABLE,
++            reliability=ReliabilityPolicy.BEST_EFFORT,
+             durability=DurabilityPolicy.VOLATILE
+         )
+ 
+@@ -130,7 +130,7 @@
+         return self.get_clock().now().nanoseconds * 1e-9
+ 
+     def active_command(self):
+-        if self.last_command_time < 0.0:
++        if self.last_command_time < 0.0 or self.now_seconds() - self.last_command_time > 0.5:
+             return np.zeros(2), 0.0
+         return self.command_linear.copy(), self.command_angular
+ 
+@@ -261,59 +261,24 @@
+             np.linalg.norm(command_linear)
+         )
+ 
+-        if has_command and linear_command_size < 0.025:
+-            candidate_trunk = self.trunk_position.copy()
+-        else:
+-            matched_scan, quality = self.match_translation(
+-                self.previous_world_scan,
+-                current_rotated,
+-                predicted_scan
+-            )
+-
+-            raw_candidate = (
+-                matched_scan
+-                - rotation(yaw) @ SCAN_OFFSET
+-            )
+-            raw_displacement = (
+-                raw_candidate - self.trunk_position
+-            )
+-            maximum_displacement = max(0.08, 0.45 * dt)
+-
+-            valid_match = (
+-                np.isfinite(raw_candidate).all()
+-                and np.linalg.norm(raw_displacement)
+-                <= maximum_displacement
+-                and quality <= 0.22
+-            )
+-
+-            if has_command:
+-                if valid_match:
+-                    candidate_trunk = (
+-                        0.15 * raw_candidate
+-                        + 0.85 * predicted_trunk
+-                    )
+-                else:
+-                    candidate_trunk = predicted_trunk
++        # T5 adaptation: commands seed the scan match, never substitute
++        # commanded displacement for an unsuccessful sensor measurement.
++        matched_scan, quality = self.match_translation(
++            self.previous_world_scan, current_rotated, predicted_scan)
++        raw_candidate = matched_scan - rotation(yaw) @ SCAN_OFFSET
++        raw_displacement = raw_candidate - self.trunk_position
++        valid_match = (np.isfinite(raw_candidate).all()
++                       and np.linalg.norm(raw_displacement) <= max(0.08, 0.55 * dt)
++                       and quality <= 0.16)
++        if valid_match:
++            # Hold tiny scan jitter only when both the IMU and command are quiet.
++            if (linear_command_size < 0.025 and np.linalg.norm(raw_displacement) < 0.008
++                    and np.linalg.norm(self.angular_velocity) < 0.04):
++                candidate_trunk = self.trunk_position.copy()
+             else:
+-                if valid_match:
+-                    displacement = 0.70 * raw_displacement
+-
+-                    if (
+-                        np.linalg.norm(displacement) < 0.020
+-                        and np.linalg.norm(
+-                            self.angular_velocity
+-                        ) < 0.04
+-                    ):
+-                        displacement[:] = 0.0
+-
+-                    candidate_trunk = (
+-                        self.trunk_position
+-                        + displacement
+-                    )
+-                else:
+-                    candidate_trunk = (
+-                        self.trunk_position.copy()
+-                    )
++                candidate_trunk = raw_candidate
++        else:
++            candidate_trunk = self.trunk_position.copy()
+ 
+         accepted_scan = (
+             candidate_trunk
+@@ -403,7 +368,7 @@
+             and abs(command_angular) < 0.025
+         )
+ 
+-        if stationary:
++        if stationary and np.linalg.norm(self.linear_velocity_world) < 0.015 and np.linalg.norm(self.angular_velocity) < 0.04:
+             body_velocity = np.zeros(2)
+             angular_z = 0.0
+         else:

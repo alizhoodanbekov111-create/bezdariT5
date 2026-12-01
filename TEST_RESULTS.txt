@@ -1,0 +1,11 @@
+test_aruco_real_ids (test_core.TestCore.test_aruco_real_ids) ... ok
+test_configs (test_core.TestCore.test_configs) ... ok
+test_disconnected_goal (test_core.TestCore.test_disconnected_goal) ... ok
+test_known_goal (test_core.TestCore.test_known_goal) ... ok
+test_protocol (test_core.TestCore.test_protocol) ... ok
+test_unknown_goal (test_core.TestCore.test_unknown_goal) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 1.036s
+
+OK
